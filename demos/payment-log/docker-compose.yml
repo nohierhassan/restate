@@ -1,0 +1,79 @@
+# Profiles: naive | manual | restate. Use ./demo.sh rather than calling this directly.
+name: payment-log-demo
+
+x-app: &app
+  image: payment-log-demo
+  build: .
+  init: true
+
+x-worker: &worker
+  <<: *app
+  # A crashed worker comes back, like a Kubernetes pod would.
+  restart: always
+  depends_on: [fraud, ledger, notifier, chaos]
+  deploy:
+    replicas: 2
+
+x-mock: &mock
+  <<: *app
+  command: node mocks/server.ts
+
+services:
+  # ---- The outside world, shared by all three examples ----
+  fraud:
+    <<: *mock
+    environment: { SERVICE: fraud }
+  ledger:
+    <<: *mock
+    environment: { SERVICE: ledger }
+  notifier:
+    <<: *mock
+    environment: { SERVICE: notifier }
+  chaos:
+    <<: *mock
+    environment: { SERVICE: chaos }
+
+  # ---- Infrastructure for examples 1 and 2 ----
+  redis: # the message queue
+    image: redis:7-alpine
+    profiles: [naive, manual]
+  postgres: # the payments table
+    image: postgres:17-alpine
+    profiles: [naive, manual]
+    environment: { POSTGRES_PASSWORD: demo }
+    volumes:
+      - ./shared/payments.sql:/docker-entrypoint-initdb.d/1-payments.sql:ro
+      - ./2-manual/schema.sql:/docker-entrypoint-initdb.d/2-manual.sql:ro # example 1 ignores these additions
+
+  # ---- Infrastructure for example 3 ----
+  restate:
+    image: restatedev/restate:1.8.2
+    profiles: [restate]
+    environment:
+      RESTATE_BIND_IP: 0.0.0.0 # also works where Docker has no IPv6
+      # Notice a frozen worker within seconds and reconnect. The defaults suit production, not a demo.
+      RESTATE_WORKER__INVOKER__HTTP2_KEEP_ALIVE_INTERVAL: 1s
+      RESTATE_WORKER__INVOKER__HTTP2_KEEP_ALIVE_TIMEOUT: 1s
+    ports:
+      - "${RESTATE_INGRESS_PORT:-8080}:8080"
+      - "${RESTATE_UI_PORT:-9070}:9070"
+
+  # ---- The three examples ----
+  naive-worker:
+    <<: *worker
+    profiles: [naive]
+    command: node 1-naive/worker.ts
+  manual-worker:
+    <<: *worker
+    profiles: [manual]
+    command: node 2-manual/worker.ts
+  restate-worker:
+    <<: *worker
+    profiles: [restate]
+    command: node 3-restate/worker.ts
+
+  # ---- Sends the payments, injects the failures, checks the results ----
+  runner:
+    <<: *app
+    profiles: [runner]
+    entrypoint: node runner/main.ts
