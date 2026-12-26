@@ -1,4 +1,4 @@
-# Profiles: naive | manual | restate. Use ./demo.sh rather than calling this directly.
+# Profiles: naive | keys | manual | restate. Use ./demo.sh rather than calling this directly.
 name: payment-log-demo
 
 x-app: &app
@@ -19,7 +19,7 @@ x-mock: &mock
   command: node mocks/server.ts
 
 services:
-  # ---- The outside world, shared by all three examples ----
+  # ---- The outside world, shared by all examples ----
   fraud:
     <<: *mock
     environment: { SERVICE: fraud }
@@ -33,13 +33,13 @@ services:
     <<: *mock
     environment: { SERVICE: chaos }
 
-  # ---- Infrastructure for examples 1 and 2 ----
+  # ---- Infrastructure for examples 1, 1b and 2 ----
   redis: # the message queue
     image: redis:7-alpine
-    profiles: [naive, manual]
+    profiles: [naive, keys, manual]
   postgres: # the payments table
     image: postgres:17-alpine
-    profiles: [naive, manual]
+    profiles: [naive, keys, manual]
     environment: { POSTGRES_PASSWORD: demo }
 
   # ---- Infrastructure for example 3 ----
@@ -55,11 +55,15 @@ services:
       - "${RESTATE_INGRESS_PORT:-8080}:8080"
       - "${RESTATE_UI_PORT:-9070}:9070"
 
-  # ---- The three examples ----
+  # ---- The examples ----
   naive-worker:
     <<: *worker
     profiles: [naive]
     command: node 1-naive/worker.ts
+  keys-worker:
+    <<: *worker
+    profiles: [keys]
+    command: node 1b-naive-with-keys/worker.ts
   manual-worker:
     <<: *worker
     profiles: [manual]

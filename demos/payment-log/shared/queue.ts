@@ -1,4 +1,4 @@
-// At-least-once message queue on Redis Streams, used by examples 1 and 2.
+// At-least-once message queue on Redis Streams, used by examples 1, 1b and 2.
 // A message that is not acknowledged within VISIBILITY_MS goes to another worker.
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";

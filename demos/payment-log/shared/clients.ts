@@ -1,4 +1,4 @@
-// Clients for the outside world. All three examples use these same functions.
+// Clients for the outside world. All examples use these same functions.
 // Failures are injected here, so the example code itself stays free of demo tricks.
 import { hostname } from "node:os";
 

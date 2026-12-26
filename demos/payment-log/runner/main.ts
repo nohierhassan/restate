@@ -11,7 +11,7 @@ const paint = (code: number) => (text: string) => `\x1b[${code}m${text}\x1b[0m`;
 const [red, green, yellow, bold, dim] = [31, 32, 33, 1, 2].map(paint);
 
 const name = process.argv[2];
-if (!["naive", "manual", "restate"].includes(name)) throw new Error("usage: naive | manual | restate");
+if (!["naive", "keys", "manual", "restate"].includes(name)) throw new Error("usage: naive | keys | manual | restate");
 const target = await (name === "restate" ? restateTarget() : queueTarget());
 
 type Event = { at: number; text: string };
@@ -94,5 +94,5 @@ for (const [i, scenario] of scenarios.entries()) {
 console.log(bold(`\n${name}: ${scenarios.length - failures} of ${scenarios.length} correct`));
 console.log(summary.join("\n") + "\n");
 
-// Example 1 is supposed to break. The other two are not.
-process.exit(name !== "naive" && failures ? 1 : 0);
+// The naive examples are supposed to break. The other two are not.
+process.exit(["manual", "restate"].includes(name) && failures ? 1 : 0);

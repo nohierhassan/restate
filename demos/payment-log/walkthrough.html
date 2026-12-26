@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Payment demo walkthrough</title>
-<meta name="claude:search" content="Interactive sequence diagram of one payment flow built three ways: naive code, fixed by hand, and on Restate. Pick a demo and a failure, then play or step through the messages while the matching code line, account balance and payment status update. A durable execution explainer and step-through animation.">
+<meta name="claude:search" content="Interactive sequence diagram of one payment flow built four ways: naive code, naive code with idempotency keys, fixed by hand, and on Restate. Pick a demo and a failure, then play or step through the messages while the matching code line, account balance and payment status update. A durable execution explainer and step-through animation.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
 <style>
@@ -35,11 +35,11 @@ svg text{font:500 13px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--ink);
 #file{font-size:13px;color:var(--soft);padding:10px 16px 0}
 pre{margin:0;padding:8px 0 12px;overflow-x:auto;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
 pre div{padding:0 16px;width:max-content;min-width:100%}pre i{font-style:normal;color:var(--soft);display:inline-block;width:2.4em}pre .on{background:var(--mark);font-weight:700}
-table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:6px}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:700}td.no{color:var(--hot);font-weight:700}
+.scroll{overflow-x:auto}#sum{min-width:560px}table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:6px}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:700}td.no{color:var(--hot);font-weight:700}
 @media(max-width:860px){.stage{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.facts{gap:8px;padding:12px}.facts b{font-size:14px}table{font-size:13px}th,td{padding:8px 6px}.heads{font-size:13px}}
 </style></head><body><main>
-<h1>One payment, three ways to build it</h1>
+<h1>One payment, four ways to build it</h1>
 <p>A payment runs a fraud check, withdraws 30 from an account of 100, saves its status and tells the customer. Pick a version and a failure, then step through what happens.</p>
 <fieldset id="demos"><legend>Version</legend></fieldset>
 <fieldset id="scenes"><legend>What goes wrong</legend></fieldset>
@@ -56,12 +56,13 @@ table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:
   </section>
 </div>
 <h2>How each version ends</h2>
-<table id="sum"><thead><tr><th>What goes wrong</th><th>Naive</th><th>By hand</th><th>Restate</th></tr></thead><tbody></tbody></table>
+<div class="scroll"><table id="sum"><thead><tr><th>What goes wrong</th><th>Naive</th><th>Naive + keys</th><th>By hand</th><th>Restate</th></tr></thead><tbody></tbody></table></div>
+<p style="margin-top:12px">Idempotency keys make one call safe to repeat, so they fix the crash and the freeze. The other three failures are not about a repeated call, and keys do not help.</p>
 <p style="margin-top:12px;color:var(--soft)">Simplified from real runs of the demo. The two workers are interchangeable, so which one gets a retry can differ from run to run.</p>
 </main>
 <script>
 {
-const CODE = {"naive": {"file": "1-naive/worker.ts", "lines": [[13, "async function processPayment({ id, amount }: PaymentEvent) {"], [14, "  if ((await getStatus(id)) !== \"NEW\") return; // already handled"], [15, ""], [16, "  const verdict = await fraud.check(id);"], [17, "  if (verdict === \"ok\") await ledger.withdraw(id, amount);"], [18, "  const status = verdict === \"ok\" ? \"APPROVED\" : \"BLOCKED\";"], [19, "  await setStatus(id, status);"], [20, "  await notifier.send(id, status);"], [21, "}"], [22, ""], [23, "async function cancelPayment({ id, amount }: PaymentEvent) {"], [24, "  const status = await getStatus(id);"], [25, "  if (status === \"BLOCKED\" || status === \"CANCELLED\") return;"], [26, ""], [27, "  if (status === \"APPROVED\") await ledger.refund(id, amount);"], [28, "  await setStatus(id, \"CANCELLED\");"], [29, "  await notifier.send(id, \"CANCELLED\");"], [30, "}"], [31, ""], [32, "await consume((event) => (event.type === \"process\" ? processPayment(event) : cancelPayment(event)));"]]}, "manual": {"file": "2-manual/worker.ts", "lines": [[13, "const processPayment = ({ id, amount }: PaymentEvent) =>"], [14, "  withLease(db, id, async (lease) => {"], [15, "    if (lease.status !== \"NEW\" && lease.status !== \"PROCESSING\") return;"], [16, "    await setStatus(db, lease, \"PROCESSING\");"], [17, ""], [18, "    const verdict = await runStep(db, lease, \"fraud-check\", () => fraud.check(id));"], [19, "    if (verdict === \"ok\") {"], [20, "      await runStep(db, lease, \"withdraw\", (key) => ledger.withdraw(id, amount, key));"], [21, "    }"], [22, "    const status = verdict === \"ok\" ? \"APPROVED\" : \"BLOCKED\";"], [23, "    await runStep(db, lease, \"notify\", (key) => notifier.send(id, status, key));"], [24, "    await setStatus(db, lease, status);"], [25, "  });"], [26, ""], [27, "const cancelPayment = ({ id, amount }: PaymentEvent) =>"], [28, "  withLease(db, id, async (lease) => {"], [29, "    if (lease.status === \"BLOCKED\" || lease.status === \"CANCELLED\") return;"], [30, "    // The lease was free but processing never finished: its worker died. Whether money has moved"], [31, "    // is unknown, so wait until a redelivery has completed it."], [32, "    if (lease.status === \"PROCESSING\") throw new Error(\"payment is half processed\");"], [33, "    await setStatus(db, lease, \"CANCELLING\");"], [34, ""], [35, "    if (await findStep(db, id, \"withdraw\")) {"], [36, "      await runStep(db, lease, \"refund\", (key) => ledger.refund(id, amount, key));"], [37, "    }"], [38, "    await runStep(db, lease, \"notify-cancel\", (key) => notifier.send(id, \"CANCELLED\", key));"], [39, "    await setStatus(db, lease, \"CANCELLED\");"], [40, "  });"], [41, ""], [42, "await consume((event) => (event.type === \"process\" ? processPayment(event) : cancelPayment(event)));"]]}, "restate": {"file": "3-restate/worker.ts", "lines": [[9, "process: async (ctx: restate.ObjectContext, { amount }: { amount: number }) => {"], [10, "  const id = ctx.key;"], [11, "  if (await ctx.get(\"status\")) return; // already handled"], [12, ""], [13, "  const verdict = await ctx.run(\"fraud check\", () => fraud.check(id));"], [14, "  if (verdict === \"ok\") await ctx.run(\"withdraw\", () => ledger.withdraw(id, amount, `${id}/withdraw`));"], [15, "  const status = verdict === \"ok\" ? \"APPROVED\" : \"BLOCKED\";"], [16, "  ctx.set(\"status\", status);"], [17, "  await ctx.run(\"notify\", () => notifier.send(id, status, `${id}/notify`));"], [18, "},"], [19, ""], [20, "cancel: async (ctx: restate.ObjectContext, { amount }: { amount: number }) => {"], [21, "  const id = ctx.key;"], [22, "  const status = await ctx.get<string>(\"status\");"], [23, "  if (status === \"BLOCKED\" || status === \"CANCELLED\") return;"], [24, ""], [25, "  if (status === \"APPROVED\") await ctx.run(\"refund\", () => ledger.refund(id, amount, `${id}/refund`));"], [26, "  ctx.set(\"status\", \"CANCELLED\");"], [27, "  await ctx.run(\"notify\", () => notifier.send(id, \"CANCELLED\", `${id}/notify-cancel`));"], [28, "},"]]}};
+const CODE = {"naive": {"file": "1-naive/worker.ts", "lines": [[13, "async function processPayment({ id, amount }: PaymentEvent) {"], [14, "  if ((await getStatus(id)) !== \"NEW\") return; // already handled"], [15, ""], [16, "  const verdict = await fraud.check(id);"], [17, "  if (verdict === \"ok\") await ledger.withdraw(id, amount);"], [18, "  const status = verdict === \"ok\" ? \"APPROVED\" : \"BLOCKED\";"], [19, "  await setStatus(id, status);"], [20, "  await notifier.send(id, status);"], [21, "}"], [22, ""], [23, "async function cancelPayment({ id, amount }: PaymentEvent) {"], [24, "  const status = await getStatus(id);"], [25, "  if (status === \"BLOCKED\" || status === \"CANCELLED\") return;"], [26, ""], [27, "  if (status === \"APPROVED\") await ledger.refund(id, amount);"], [28, "  await setStatus(id, \"CANCELLED\");"], [29, "  await notifier.send(id, \"CANCELLED\");"], [30, "}"], [31, ""], [32, "await consume((event) => (event.type === \"process\" ? processPayment(event) : cancelPayment(event)));"]]}, "keys": {"file": "1b-naive-with-keys/worker.ts", "lines": [[13, "async function processPayment({ id, amount }: PaymentEvent) {"], [14, "  if ((await getStatus(id)) !== \"NEW\") return; // already handled"], [15, ""], [16, "  const verdict = await fraud.check(id);"], [17, "  if (verdict === \"ok\") await ledger.withdraw(id, amount, `${id}/withdraw`);"], [18, "  const status = verdict === \"ok\" ? \"APPROVED\" : \"BLOCKED\";"], [19, "  await setStatus(id, status);"], [20, "  await notifier.send(id, status, `${id}/notify`);"], [21, "}"], [22, ""], [23, "async function cancelPayment({ id, amount }: PaymentEvent) {"], [24, "  const status = await getStatus(id);"], [25, "  if (status === \"BLOCKED\" || status === \"CANCELLED\") return;"], [26, ""], [27, "  if (status === \"APPROVED\") await ledger.refund(id, amount, `${id}/refund`);"], [28, "  await setStatus(id, \"CANCELLED\");"], [29, "  await notifier.send(id, \"CANCELLED\", `${id}/notify-cancel`);"], [30, "}"], [31, ""], [32, "await consume((event) => (event.type === \"process\" ? processPayment(event) : cancelPayment(event)));"]]}, "manual": {"file": "2-manual/worker.ts", "lines": [[13, "const processPayment = ({ id, amount }: PaymentEvent) =>"], [14, "  withLease(db, id, async (lease) => {"], [15, "    if (lease.status !== \"NEW\" && lease.status !== \"PROCESSING\") return;"], [16, "    await setStatus(db, lease, \"PROCESSING\");"], [17, ""], [18, "    const verdict = await runStep(db, lease, \"fraud-check\", () => fraud.check(id));"], [19, "    if (verdict === \"ok\") {"], [20, "      await runStep(db, lease, \"withdraw\", (key) => ledger.withdraw(id, amount, key));"], [21, "    }"], [22, "    const status = verdict === \"ok\" ? \"APPROVED\" : \"BLOCKED\";"], [23, "    await runStep(db, lease, \"notify\", (key) => notifier.send(id, status, key));"], [24, "    await setStatus(db, lease, status);"], [25, "  });"], [26, ""], [27, "const cancelPayment = ({ id, amount }: PaymentEvent) =>"], [28, "  withLease(db, id, async (lease) => {"], [29, "    if (lease.status === \"BLOCKED\" || lease.status === \"CANCELLED\") return;"], [30, "    // The lease was free but processing never finished: its worker died. Whether money has moved"], [31, "    // is unknown, so wait until a redelivery has completed it."], [32, "    if (lease.status === \"PROCESSING\") throw new Error(\"payment is half processed\");"], [33, "    await setStatus(db, lease, \"CANCELLING\");"], [34, ""], [35, "    if (await findStep(db, id, \"withdraw\")) {"], [36, "      await runStep(db, lease, \"refund\", (key) => ledger.refund(id, amount, key));"], [37, "    }"], [38, "    await runStep(db, lease, \"notify-cancel\", (key) => notifier.send(id, \"CANCELLED\", key));"], [39, "    await setStatus(db, lease, \"CANCELLED\");"], [40, "  });"], [41, ""], [42, "await consume((event) => (event.type === \"process\" ? processPayment(event) : cancelPayment(event)));"]]}, "restate": {"file": "3-restate/worker.ts", "lines": [[9, "process: async (ctx: restate.ObjectContext, { amount }: { amount: number }) => {"], [10, "  const id = ctx.key;"], [11, "  if (await ctx.get(\"status\")) return; // already handled"], [12, ""], [13, "  const verdict = await ctx.run(\"fraud check\", () => fraud.check(id));"], [14, "  if (verdict === \"ok\") await ctx.run(\"withdraw\", () => ledger.withdraw(id, amount, `${id}/withdraw`));"], [15, "  const status = verdict === \"ok\" ? \"APPROVED\" : \"BLOCKED\";"], [16, "  ctx.set(\"status\", status);"], [17, "  await ctx.run(\"notify\", () => notifier.send(id, status, `${id}/notify`));"], [18, "},"], [19, ""], [20, "cancel: async (ctx: restate.ObjectContext, { amount }: { amount: number }) => {"], [21, "  const id = ctx.key;"], [22, "  const status = await ctx.get<string>(\"status\");"], [23, "  if (status === \"BLOCKED\" || status === \"CANCELLED\") return;"], [24, ""], [25, "  if (status === \"APPROVED\") await ctx.run(\"refund\", () => ledger.refund(id, amount, `${id}/refund`));"], [26, "  ctx.set(\"status\", \"CANCELLED\");"], [27, "  await ctx.run(\"notify\", () => notifier.send(id, \"CANCELLED\", `${id}/notify-cancel`));"], [28, "},"]]}};
 // Lanes: q = queue or Restate, a / b = workers, d = Postgres, o = outside services.
 // A step: from, to, message, code line, explanation, and what it changes.
 const S = (f, t, m, l, n, x = {}) => ({ f, t, m, l, n, ...x });
@@ -187,11 +188,27 @@ const TRACES = {
   },
 };
 
+// Naive + keys: the naive traces, except that a repeated outside call is ignored.
+for (const scene of Object.values(TRACES)) {
+  const naive = scene.naive;
+  scene.keys = () => {
+    const paid = new Set();
+    return naive().map(s => {
+      if (s.t !== 'o' || s.k === FAULT) return s;
+      const call = s.m.startsWith('withdraw') ? 'withdraw' : s.told;
+      if (!call) return s;
+      if (paid.has(call)) return { ...s, m: `${s.m}, same key: ignored`, n: 'The service has seen this key before, so the repeat does nothing.', k: SKIP, bal: undefined, told: undefined };
+      paid.add(call);
+      return { ...s, m: `${s.m}, with key`, n: `${s.n} The call carries a fixed idempotency key.` };
+    });
+  };
+}
+
 const SCENES = [
   ['good', 'Nothing fails'], ['crash', 'Crash after taking the money'], ['outage', 'Notifier is down'],
   ['flip', 'Crash, then fraud model changes its mind'], ['cancel', 'Customer cancels mid-payment'], ['freeze', 'Worker freezes'],
 ];
-const DEMOS = { naive: 'Naive', manual: 'Fixed by hand', restate: 'Restate' };
+const DEMOS = { naive: 'Naive', keys: 'Naive + keys', manual: 'Fixed by hand', restate: 'Restate' };
 
 /** State after the first n steps. */
 function stateAt(steps, n) {
@@ -214,7 +231,7 @@ function broken(scene, s) {
 
 const $ = id => document.getElementById(id), esc = s => s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const LANES = { naive: [['q','Redis queue'],['a','Worker A'],['b','Worker B'],['d','Postgres'],['o','Outside services']] };
-LANES.manual = LANES.naive;
+LANES.keys = LANES.manual = LANES.naive;
 LANES.restate = [['q','Restate'],['a','Worker A'],['b','Worker B'],['o','Outside services']];
 const ROW = 46;
 let demo = 'naive', scene = 'crash', at = 5, steps = [], timer = null;
