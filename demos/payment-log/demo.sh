@@ -8,7 +8,12 @@ run() {
   # One example at a time: 1 and 2 share the same queue and table.
   docker compose --progress quiet "${all_profiles[@]}" down --volumes --remove-orphans
   docker compose --profile "$1" up --detach --build --quiet-pull
-  docker compose --profile "$1" --profile runner run --rm runner "$1"
+  docker compose --profile "$1" --profile runner run --rm runner "$1" || {
+    echo "The run failed. State of the containers, and what the infrastructure logged:"
+    docker compose "${all_profiles[@]}" ps --all
+    docker compose "${all_profiles[@]}" logs --tail 20 postgres redis restate
+    return 1
+  }
 }
 
 # Lines of code, without blank lines and comments.

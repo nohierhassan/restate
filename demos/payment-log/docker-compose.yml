@@ -41,9 +41,6 @@ services:
     image: postgres:17-alpine
     profiles: [naive, manual]
     environment: { POSTGRES_PASSWORD: demo }
-    volumes:
-      - ./shared/payments.sql:/docker-entrypoint-initdb.d/1-payments.sql:ro
-      - ./2-manual/schema.sql:/docker-entrypoint-initdb.d/2-manual.sql:ro # example 1 ignores these additions
 
   # ---- Infrastructure for example 3 ----
   restate:

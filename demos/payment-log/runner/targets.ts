@@ -1,4 +1,5 @@
 // How the runner talks to each example: through the queue, or through Restate.
+import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
@@ -26,7 +27,11 @@ async function eventually<T>(what: string, action: () => Promise<T>): Promise<T>
 export async function queueTarget(): Promise<Target> {
   const db = new Pool({ connectionString: "postgres://postgres:demo@postgres/postgres" });
   const redis = new Redis("redis://redis");
-  await eventually("Postgres", () => db.query("SELECT FROM payments"));
+  await eventually("Postgres", () => db.query("SELECT 1"));
+  // demo.sh starts from an empty database. Example 1 ignores what 2-manual/schema.sql adds.
+  for (const file of ["shared/payments.sql", "2-manual/schema.sql"]) {
+    await db.query(await readFile(file, "utf8"));
+  }
   await eventually("the workers", () => isDrained(redis));
   return {
     create: async (id) => void (await db.query("INSERT INTO payments (id, status) VALUES ($1, 'NEW')", [id])),
