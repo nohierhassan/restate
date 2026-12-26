@@ -6,6 +6,8 @@ The same payment flow, built three times, put through the same failures. It foll
 **The flow:** check for fraud, withdraw 30 from an account of 100, save the status, tell the customer.
 The customer can cancel at any time.
 
+To step through each failure without running anything, open `walkthrough.html` in a browser.
+
 ## Run it
 
 You need Docker with Compose, and bash. Node.js is not needed.

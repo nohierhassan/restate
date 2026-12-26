@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Payment demo walkthrough</title>
+<meta name="claude:search" content="Interactive sequence diagram of one payment flow built three ways: naive code, fixed by hand, and on Restate. Pick a demo and a failure, then play or step through the messages while the matching code line, account balance and payment status update. A durable execution explainer and step-through animation.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#14110f,#f1ede7);--panel:light-dark(#fff,#24211e);--soft:light-dark(#5c5650,#b3aba1);--line:light-dark(#cbc5bc,#48423c);--hot:light-dark(#c8371e,#ff7a5f);--skip:light-dark(#6b645c,#a49b90);--mark:light-dark(#fbe3dc,#4a2a21)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:24px max(16px,3vw) 40px}
+h1{font-size:clamp(30px,4.4vw,46px);line-height:1.05;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:22px;line-height:1.2;margin:40px 0 12px}
+p{margin:0;max-width:70ch}
+fieldset{border:0;padding:0;margin:18px 0 0;display:flex;flex-wrap:wrap;gap:8px}
+legend{font-weight:700;padding:0;margin-bottom:6px}
+button{font:inherit;font-weight:500;min-height:44px;padding:8px 14px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);border-radius:4px;cursor:pointer}
+button[aria-pressed=true],#play{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.35;cursor:default}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.stage{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;margin-top:20px}
+.panel{background:var(--panel);border-radius:6px;overflow:hidden}
+.heads{display:grid;padding:10px 0;border-bottom:1.5px solid var(--ink);font-weight:700;font-size:14px;line-height:1.2;text-align:center}
+#view{height:clamp(320px,56vh,560px);overflow-y:auto;position:relative}
+svg{display:block;width:100%}
+svg text{font:500 13px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:5px;stroke-linejoin:round}
+.step{color:var(--ink);cursor:pointer}.step.later{opacity:.2}
+.step.fault,.step.bad{color:var(--hot)}.step.fault text,.step.bad text{fill:var(--hot);font-weight:700}.step.skip{color:var(--skip)}
+.step.now rect{fill:var(--mark)}.step rect{fill:transparent}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-top:1px solid var(--line);align-items:center}
+.bar input{flex:1 1 120px;accent-color:var(--hot);height:44px}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.facts span{display:block;font-size:13px;color:var(--soft)}.facts b{font-size:19px;line-height:1.2;overflow-wrap:anywhere}.facts .off{color:var(--hot)}
+#note{padding:14px 16px;min-height:112px;border-bottom:1px solid var(--line)}#note b{display:block}
+#file{font-size:13px;color:var(--soft);padding:10px 16px 0}
+pre{margin:0;padding:8px 0 12px;overflow-x:auto;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
+pre div{padding:0 16px;width:max-content;min-width:100%}pre i{font-style:normal;color:var(--soft);display:inline-block;width:2.4em}pre .on{background:var(--mark);font-weight:700}
+table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:6px}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:700}td.no{color:var(--hot);font-weight:700}
+@media(max-width:860px){.stage{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.facts{gap:8px;padding:12px}.facts b{font-size:14px}table{font-size:13px}th,td{padding:8px 6px}.heads{font-size:13px}}
+</style></head><body><main>
+<h1>One payment, three ways to build it</h1>
+<p>A payment runs a fraud check, withdraws 30 from an account of 100, saves its status and tells the customer. Pick a version and a failure, then step through what happens.</p>
+<fieldset id="demos"><legend>Version</legend></fieldset>
+<fieldset id="scenes"><legend>What goes wrong</legend></fieldset>
+<div class="stage">
+  <section class="panel" aria-label="Sequence diagram">
+    <div class="heads" id="heads"></div>
+    <div id="view" tabindex="0" aria-label="Messages, in order"><svg id="svg"></svg></div>
+    <div class="bar"><button id="prev">Back</button><button id="play">Play</button><button id="next">Next</button><input id="seek" type="range" min="1" value="1" aria-label="Step"><span id="count"></span></div>
+  </section>
+  <section class="panel" aria-label="State and code">
+    <div class="facts"><div><span>Payment status</span><b id="st"></b></div><div><span>Balance</span><b id="bal"></b></div><div><span>Customer was told</span><b id="told"></b></div></div>
+    <div id="note" aria-live="polite"></div>
+    <div id="file"></div><pre id="code" tabindex="0"></pre>
+  </section>
+</div>
+<h2>How each version ends</h2>
+<table id="sum"><thead><tr><th>What goes wrong</th><th>Naive</th><th>By hand</th><th>Restate</th></tr></thead><tbody></tbody></table>
+<p style="margin-top:12px;color:var(--soft)">Simplified from real runs of the demo. The two workers are interchangeable, so which one gets a retry can differ from run to run.</p>
+</main>
+<script>
+{
+const CODE = {"naive": {"file": "1-naive/worker.ts", "lines": [[13, "async function processPayment({ id, amount }: PaymentEvent) {"], [14, "  if ((await getStatus(id)) !== \"NEW\") return; // already handled"], [15, ""], [16, "  const verdict = await fraud.check(id);"], [17, "  if (verdict === \"ok\") await ledger.withdraw(id, amount);"], [18, "  const status = verdict === \"ok\" ? \"APPROVED\" : \"BLOCKED\";"], [19, "  await setStatus(id, status);"], [20, "  await notifier.send(id, status);"], [21, "}"], [22, ""], [23, "async function cancelPayment({ id, amount }: PaymentEvent) {"], [24, "  const status = await getStatus(id);"], [25, "  if (status === \"BLOCKED\" || status === \"CANCELLED\") return;"], [26, ""], [27, "  if (status === \"APPROVED\") await ledger.refund(id, amount);"], [28, "  await setStatus(id, \"CANCELLED\");"], [29, "  await notifier.send(id, \"CANCELLED\");"], [30, "}"], [31, ""], [32, "await consume((event) => (event.type === \"process\" ? processPayment(event) : cancelPayment(event)));"]]}, "manual": {"file": "2-manual/worker.ts", "lines": [[13, "const processPayment = ({ id, amount }: PaymentEvent) =>"], [14, "  withLease(db, id, async (lease) => {"], [15, "    if (lease.status !== \"NEW\" && lease.status !== \"PROCESSING\") return;"], [16, "    await setStatus(db, lease, \"PROCESSING\");"], [17, ""], [18, "    const verdict = await runStep(db, lease, \"fraud-check\", () => fraud.check(id));"], [19, "    if (verdict === \"ok\") {"], [20, "      await runStep(db, lease, \"withdraw\", (key) => ledger.withdraw(id, amount, key));"], [21, "    }"], [22, "    const status = verdict === \"ok\" ? \"APPROVED\" : \"BLOCKED\";"], [23, "    await runStep(db, lease, \"notify\", (key) => notifier.send(id, status, key));"], [24, "    await setStatus(db, lease, status);"], [25, "  });"], [26, ""], [27, "const cancelPayment = ({ id, amount }: PaymentEvent) =>"], [28, "  withLease(db, id, async (lease) => {"], [29, "    if (lease.status === \"BLOCKED\" || lease.status === \"CANCELLED\") return;"], [30, "    // The lease was free but processing never finished: its worker died. Whether money has moved"], [31, "    // is unknown, so wait until a redelivery has completed it."], [32, "    if (lease.status === \"PROCESSING\") throw new Error(\"payment is half processed\");"], [33, "    await setStatus(db, lease, \"CANCELLING\");"], [34, ""], [35, "    if (await findStep(db, id, \"withdraw\")) {"], [36, "      await runStep(db, lease, \"refund\", (key) => ledger.refund(id, amount, key));"], [37, "    }"], [38, "    await runStep(db, lease, \"notify-cancel\", (key) => notifier.send(id, \"CANCELLED\", key));"], [39, "    await setStatus(db, lease, \"CANCELLED\");"], [40, "  });"], [41, ""], [42, "await consume((event) => (event.type === \"process\" ? processPayment(event) : cancelPayment(event)));"]]}, "restate": {"file": "3-restate/worker.ts", "lines": [[9, "process: async (ctx: restate.ObjectContext, { amount }: { amount: number }) => {"], [10, "  const id = ctx.key;"], [11, "  if (await ctx.get(\"status\")) return; // already handled"], [12, ""], [13, "  const verdict = await ctx.run(\"fraud check\", () => fraud.check(id));"], [14, "  if (verdict === \"ok\") await ctx.run(\"withdraw\", () => ledger.withdraw(id, amount, `${id}/withdraw`));"], [15, "  const status = verdict === \"ok\" ? \"APPROVED\" : \"BLOCKED\";"], [16, "  ctx.set(\"status\", status);"], [17, "  await ctx.run(\"notify\", () => notifier.send(id, status, `${id}/notify`));"], [18, "},"], [19, ""], [20, "cancel: async (ctx: restate.ObjectContext, { amount }: { amount: number }) => {"], [21, "  const id = ctx.key;"], [22, "  const status = await ctx.get<string>(\"status\");"], [23, "  if (status === \"BLOCKED\" || status === \"CANCELLED\") return;"], [24, ""], [25, "  if (status === \"APPROVED\") await ctx.run(\"refund\", () => ledger.refund(id, amount, `${id}/refund`));"], [26, "  ctx.set(\"status\", \"CANCELLED\");"], [27, "  await ctx.run(\"notify\", () => notifier.send(id, \"CANCELLED\", `${id}/notify-cancel`));"], [28, "},"]]}};
+// Lanes: q = queue or Restate, a / b = workers, d = Postgres, o = outside services.
+// A step: from, to, message, code line, explanation, and what it changes.
+const S = (f, t, m, l, n, x = {}) => ({ f, t, m, l, n, ...x });
+const OK = 'ok', BAD = 'bad', FAULT = 'fault', SKIP = 'skip';
+const other = w => (w === 'a' ? 'b' : 'a');
+const crash = (w, l, n) => S(w, w, 'Worker crashes', l, n, { k: FAULT });
+const freeze = (w, l) => S(w, w, 'Worker freezes for 8 s', l, 'The whole process stops, timers included, just before the ledger call. It looks dead, but it is only slow.', { k: FAULT });
+
+const N = {
+  deliver: (w, ev = 'process') => S('q', w, `deliver "${ev}"`, 32, `The queue hands the "${ev}" event to a worker. It expects an acknowledgement within 4 seconds.`),
+  again: w => S('q', w, 'deliver "process" again', 32, 'No acknowledgement arrived in 4 seconds, so the queue delivers the same event again. The code starts from its first line.'),
+  read: (w, v, l = 14, n = 'Read the status. NEW means nobody has handled this payment, as far as the table knows.') => S(w, 'd', `read status: ${v}`, l, n),
+  fraud: (w, v = 'ok', n = 'Ask the fraud model. The answer lives only in this worker\'s memory.') => S(w, 'o', `fraud check: ${v}`, 16, n),
+  pay: (w, bal, n = 'Take the money. Nothing records that this happened, except the ledger itself.', k) => S(w, 'o', 'withdraw 30', 17, n, { bal, k }),
+  save: (w, st, n = 'Save the new status.', k, l = 19) => S(w, 'd', `save ${st}`, l, n, { st, k }),
+  tell: (w, st, n = 'Tell the customer.', k, l = 20) => S(w, 'o', `tell customer: ${st}`, l, n, { told: st, k }),
+  ack: w => S(w, 'q', 'acknowledge', 32, 'The handler returned, so the event is acknowledged and leaves the queue.'),
+};
+const nStart = w => [N.deliver(w), N.read(w, 'NEW'), N.fraud(w), N.pay(w, 70)];
+
+const M = {
+  deliver: (w, ev = 'process', n) => S('q', w, `deliver "${ev}"`, 42, n || `The queue hands the "${ev}" event to a worker, as in the naive demo.`),
+  again: (w, ev = 'process') => M.deliver(w, ev, 'No acknowledgement in 4 seconds, so the event comes back. By now the 3-second lease is free.'),
+  lease: (w, e, l = 14) => S(w, 'd', `take lease, epoch ${e}`, l, `One UPDATE takes the lock and raises the epoch to ${e}. It only matches if no other lease is active. From here, every write also checks the epoch.`),
+  mark: (w, st, l = 16) => S(w, 'd', `save ${st}`, l, `${st} tells any later attempt that this payment is unfinished.`, { st }),
+  fraud: w => S(w, 'o', 'fraud check: ok', 18, 'No saved result for this step, so ask the fraud model.'),
+  log: (w, step, l) => S(w, 'd', `save step ${step}`, l, `Write the result to payment_steps. A retry will find it and skip the step.`),
+  skip: (w, step, l) => S(w, 'd', `step ${step}: already done`, l, 'The step table has a result, so the call is not repeated and the answer cannot change.', { k: SKIP }),
+  pay: (w, bal) => S(w, 'o', 'withdraw 30, with key', 20, 'Take the money and send a fixed idempotency key with the call.', { bal }),
+  payDup: (w, n) => S(w, 'o', 'withdraw 30, same key: ignored', 20, n, { k: SKIP }),
+  tell: (w, st = 'APPROVED', l = 23) => S(w, 'o', `tell customer: ${st}`, l, 'Tell the customer, again with a fixed key.', { told: st }),
+  save: (w, st, l = 24) => S(w, 'd', `save ${st}`, l, 'The final status is written last. Only now is the payment finished.', { st }),
+  free: (w, l = 25) => S(w, 'd', 'release lease', l, 'The finally block in lease.ts gives the lock back.'),
+  ack: w => S(w, 'q', 'acknowledge', 42, 'Done. The event leaves the queue.'),
+};
+const mStart = w => [M.deliver(w), M.lease(w, 1), M.mark(w, 'PROCESSING'), M.fraud(w), M.log(w, 'fraud-check', 18)];
+const mEnd = w => [M.tell(w), M.log(w, 'notify', 23), M.save(w, 'APPROVED'), M.free(w), M.ack(w)];
+const DUP = 'The old worker had already taken the money but never saved the step. The key makes the repeat harmless.';
+
+const R = {
+  invoke: (w, ev = 'process', n) => S('q', w, `run "${ev}"`, ev === 'cancel' ? 20 : 9, n || `Restate stores the request in its log, locks this payment ID and calls the handler.`),
+  retry: (w, has) => S('q', w, `run again, journal: ${has}`, 9, 'Restate calls the handler again and sends the journal along. The payment ID stays locked. Even the status read on line 11 returns its first, recorded answer.'),
+  fraud: w => S(w, 'o', 'fraud check: ok', 13, 'Run the step inside ctx.run.'),
+  log: (w, step, l) => S(w, 'q', `record ${step}`, l, 'ctx.run sends the result to Restate, which adds it to the log before the code moves on.'),
+  skip: (w, step, l) => S(w, w, `${step}: from journal`, l, 'The result is in the journal, so ctx.run returns it without calling anything.', { k: SKIP }),
+  pay: (w, bal) => S(w, 'o', 'withdraw 30, with key', 14, 'Take the money. The key covers a crash before the result is recorded.', { bal }),
+  payDup: (w, n) => S(w, 'o', 'withdraw 30, same key: ignored', 14, n, { k: SKIP }),
+  set: (w, st, l = 16) => S(w, 'q', `set status ${st}`, l, 'The state lives in the same log as the steps, so the two cannot disagree.', { st }),
+  tell: (w, st = 'APPROVED', l = 17) => S(w, 'o', `tell customer: ${st}`, l, 'Tell the customer.', { told: st }),
+  done: (w, l = 18) => S(w, 'q', 'handler finished', l, 'Restate completes the request and unlocks the payment ID.'),
+};
+const rStart = w => [R.invoke(w), R.fraud(w), R.log(w, 'fraud check', 13)];
+const rEnd = w => [R.tell(w), R.log(w, 'notify', 17), R.done(w)];
+
+const mCrash = () => [...mStart('a'), M.pay('a', 70), crash('a', 20, 'The money is gone, and the worker dies before it can save the withdraw step.'),
+  M.again('b'), M.lease('b', 2), M.skip('b', 'fraud-check', 18), M.payDup('b', DUP), M.log('b', 'withdraw', 20), ...mEnd('b')];
+const rCrash = () => [...rStart('a'), R.pay('a', 70), crash('a', 14, 'The money is gone, and the worker dies before it can record the result.'),
+  R.retry('b', 'fraud check'), R.skip('b', 'fraud check', 13), R.payDup('b', DUP), R.log('b', 'withdraw', 14), R.set('b', 'APPROVED'), ...rEnd('b')];
+const down = (w, l, n) => S(w, 'o', 'tell customer: 503, service down', l, n, { k: FAULT });
+
+const TRACES = {
+  good: {
+    naive: () => [...nStart('a'), N.save('a', 'APPROVED'), N.tell('a', 'APPROVED'), N.ack('a')],
+    manual: () => [...mStart('a'), M.pay('a', 70), M.log('a', 'withdraw', 20), ...mEnd('a')],
+    restate: () => [...rStart('a'), R.pay('a', 70), R.log('a', 'withdraw', 14), R.set('a', 'APPROVED'), ...rEnd('a')],
+  },
+  crash: {
+    naive: () => [...nStart('a'), crash('a', 17, 'The money is gone, but the status is still NEW.'),
+      N.again('b'), N.read('b', 'NEW', 14, 'The table still says NEW, so the check on line 14 lets the event through.'), N.fraud('b'),
+      N.pay('b', 40, 'The customer is charged a second time.', BAD), N.save('b', 'APPROVED'), N.tell('b', 'APPROVED'), N.ack('b')],
+    manual: mCrash, restate: rCrash,
+  },
+  outage: {
+    naive: () => [...nStart('a'), N.save('a', 'APPROVED'), down('a', 20, 'The call fails and the handler throws. The status is already APPROVED.'),
+      N.again('b'), N.read('b', 'APPROVED', 14, 'Not NEW, so line 14 returns early. The retry thinks the work is done.'),
+      S('b', 'q', 'acknowledge', 14, 'The event is gone. Nobody will ever tell the customer.', { k: BAD })],
+    manual: () => [...mStart('a'), M.pay('a', 70), M.log('a', 'withdraw', 20), down('a', 23, 'The step fails, so nothing is saved for it. The status is still PROCESSING.'), M.free('a'),
+      M.again('b'), M.lease('b', 2), M.skip('b', 'fraud-check', 18), M.skip('b', 'withdraw', 20), down('b', 23, 'Still down. The event will come back in another 4 seconds.'), M.free('b'),
+      M.again('a'), M.lease('a', 3), M.skip('a', 'fraud-check', 18), M.skip('a', 'withdraw', 20), ...mEnd('a')],
+    restate: () => [...rStart('a'), R.pay('a', 70), R.log('a', 'withdraw', 14), R.set('a', 'APPROVED'), down('a', 17, 'The step throws. Restate schedules a retry, waiting a little longer each time.'),
+      R.retry('b', '3 results'), R.skip('b', 'fraud check', 13), R.skip('b', 'withdraw', 14), down('b', 17, 'Still down. Restate backs off and tries again.'),
+      R.retry('a', '3 results'), R.skip('a', 'fraud check', 13), R.skip('a', 'withdraw', 14), ...rEnd('a')],
+  },
+  flip: {
+    naive: () => [...nStart('a'), crash('a', 17, 'The money is gone. The "ok" verdict was only in memory, so it is gone too.'),
+      N.again('b'), N.read('b', 'NEW'), N.fraud('b', 'FRAUD', 'The model now gives a different answer for the same payment.'),
+      N.save('b', 'BLOCKED', 'The payment is marked as blocked, although the money was taken.', BAD), N.tell('b', 'BLOCKED', 'The customer hears "blocked" and is 30 short.', BAD), N.ack('b')],
+    manual: mCrash, restate: rCrash,
+  },
+  cancel: {
+    naive: () => [N.deliver('a'), N.read('a', 'NEW'), S('a', 'o', 'fraud check starts', 16, 'The model takes a second. Meanwhile, the customer cancels.'),
+      N.deliver('b', 'cancel'), N.read('b', 'NEW', 24, 'Worker B sees NEW: no money taken yet, so no refund is needed.'),
+      N.save('b', 'CANCELLED', 'Save the cancellation.', undefined, 28), N.tell('b', 'CANCELLED', 'The customer is told the payment is cancelled.', undefined, 29), N.ack('b'),
+      S('o', 'a', 'verdict: ok', 16, 'Worker A carries on. It read the status before the cancellation and does not look again.'),
+      N.pay('a', 70, 'A cancelled payment is charged.', BAD), N.save('a', 'APPROVED', 'This overwrites CANCELLED.', BAD), N.tell('a', 'APPROVED', 'The customer now has two contradicting messages.', BAD), N.ack('a')],
+    manual: () => [M.deliver('a'), M.lease('a', 1), M.mark('a', 'PROCESSING'), S('a', 'o', 'fraud check starts', 18, 'The model takes a second. Meanwhile, the customer cancels.'),
+      M.deliver('b', 'cancel'), S('b', 'd', 'take lease: refused', 28, 'Worker A holds the lease, so the UPDATE matches no row. The handler throws and the event stays in the queue.', { k: SKIP }),
+      S('o', 'a', 'verdict: ok', 18, 'Worker A carries on, safely.'), M.log('a', 'fraud-check', 18), M.pay('a', 70), M.log('a', 'withdraw', 20), ...mEnd('a'),
+      M.again('b', 'cancel'), M.lease('b', 2, 28), M.mark('b', 'CANCELLING', 33),
+      S('b', 'd', 'was money taken? yes', 35, 'The step table says the withdraw step ran, so a refund is due.'),
+      S('b', 'o', 'refund 30, with key', 36, 'Give the money back.', { bal: 100 }), M.log('b', 'refund', 36), M.tell('b', 'CANCELLED', 38), M.log('b', 'notify-cancel', 38), M.save('b', 'CANCELLED', 39), M.free('b', 40), M.ack('b')],
+    restate: () => [R.invoke('a'), S('a', 'o', 'fraud check starts', 13, 'The model takes a second. Meanwhile, the customer cancels.'),
+      S('q', 'q', '"cancel" waits in line', 20, 'Restate accepts the cancel at once, but this payment ID is busy. The cancel waits. No worker is involved.', { k: SKIP }),
+      S('o', 'a', 'verdict: ok', 13, 'The payment carries on, undisturbed.'), R.log('a', 'fraud check', 13), R.pay('a', 70), R.log('a', 'withdraw', 14), R.set('a', 'APPROVED'), ...rEnd('a'),
+      R.invoke('b', 'cancel', 'The payment ID is free, so the cancel starts at once. It comes with the current state: APPROVED.'),
+      S('b', 'o', 'refund 30, with key', 25, 'The state says APPROVED, so give the money back.', { bal: 100 }), R.log('b', 'refund', 25), R.set('b', 'CANCELLED', 26), R.tell('b', 'CANCELLED', 27), R.log('b', 'notify', 27), R.done('b', 28)],
+  },
+  freeze: {
+    naive: () => [N.deliver('a'), N.read('a', 'NEW'), N.fraud('a'), freeze('a', 17),
+      N.again('b'), N.read('b', 'NEW'), N.fraud('b'), N.pay('b', 70), N.save('b', 'APPROVED'), N.tell('b', 'APPROVED'), N.ack('b'),
+      S('a', 'a', 'Worker wakes up', 17, 'It has no idea that 8 seconds passed and that someone else did the job.', { k: FAULT }),
+      N.pay('a', 40, 'The customer is charged a second time.', BAD), N.save('a', 'APPROVED'), N.tell('a', 'APPROVED', 'And told a second time.', BAD), N.ack('a')],
+    manual: () => [...mStart('a'), freeze('a', 20),
+      M.again('b'), M.lease('b', 2), M.skip('b', 'fraud-check', 18), M.pay('b', 70), M.log('b', 'withdraw', 20), ...mEnd('b'),
+      S('a', 'a', 'Worker wakes up', 20, 'It still believes it holds the lease, with epoch 1.', { k: FAULT }),
+      M.payDup('a', 'The late call carries the same key, so the ledger ignores it.'),
+      S('a', 'd', 'save step withdraw: refused', 20, 'The write asks for epoch 1, but the payment is at epoch 2. No row matches, so the old worker is fenced off and stops.', { k: SKIP })],
+    restate: () => [...rStart('a'), freeze('a', 14),
+      R.retry('b', 'fraud check'), R.skip('b', 'fraud check', 13), R.pay('b', 70), R.log('b', 'withdraw', 14), R.set('b', 'APPROVED'), ...rEnd('b'),
+      S('a', 'a', 'Worker wakes up', 14, 'It still believes it is running the payment.', { k: FAULT }),
+      R.payDup('a', 'The late call carries the same key, so the ledger ignores it.'),
+      S('a', 'q', 'record withdraw: refused', 14, 'Restate gave up on this attempt and closed it, so the old worker cannot add to the journal.', { k: SKIP })],
+  },
+};
+
+const SCENES = [
+  ['good', 'Nothing fails'], ['crash', 'Crash after taking the money'], ['outage', 'Notifier is down'],
+  ['flip', 'Crash, then fraud model changes its mind'], ['cancel', 'Customer cancels mid-payment'], ['freeze', 'Worker freezes'],
+];
+const DEMOS = { naive: 'Naive', manual: 'Fixed by hand', restate: 'Restate' };
+
+/** State after the first n steps. */
+function stateAt(steps, n) {
+  const s = { st: 'NEW', bal: 100, told: [] };
+  for (const x of steps.slice(0, n)) {
+    if (x.st) s.st = x.st;
+    if (x.bal !== undefined) s.bal = x.bal;
+    if (x.told) s.told.push(x.told);
+  }
+  return s;
+}
+/** Same checks as runner/main.ts. */
+function broken(scene, s) {
+  const out = [], want = s.st === 'APPROVED' ? 70 : 100, told = s.told.filter(t => t === s.st).length;
+  if (s.bal !== want) out.push(`Status is ${s.st}, so the balance should be ${want}, but it is ${s.bal}.`);
+  if (scene === 'cancel' && s.st !== 'CANCELLED') out.push(`The customer cancelled, but the payment ended as ${s.st}.`);
+  if (told !== 1) out.push(`The customer was told ${s.st} ${told} times instead of once.`);
+  return out;
+}
+
+const $ = id => document.getElementById(id), esc = s => s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const LANES = { naive: [['q','Redis queue'],['a','Worker A'],['b','Worker B'],['d','Postgres'],['o','Outside services']] };
+LANES.manual = LANES.naive;
+LANES.restate = [['q','Restate'],['a','Worker A'],['b','Worker B'],['o','Outside services']];
+const ROW = 46;
+let demo = 'naive', scene = 'crash', at = 5, steps = [], timer = null;
+
+function draw() {
+  const W = $('view').clientWidth, lanes = LANES[demo], x = {};
+  lanes.forEach(([id], i) => x[id] = W * (i + .5) / lanes.length);
+  const H = steps.length * ROW + 12;
+  $('svg').setAttribute('viewBox', `0 0 ${W} ${H}`); $('svg').setAttribute('height', H);
+  $('svg').innerHTML = steps.map((s, i) => `<g class="step ${s.k || ''}" data-i="${i + 1}"><rect x="0" y="${i * ROW + 4}" width="${W}" height="${ROW - 2}"/></g>`).join('')
+    + lanes.map(([id]) => `<line x1="${x[id]}" x2="${x[id]}" y1="0" y2="${H}" stroke="var(--line)" stroke-width="1.5"/>`).join('')
+    + steps.map((s, i) => {
+      const y = i * ROW + 36, a = x[s.f], b = x[s.t], self = a === b, dir = b > a ? 1 : -1;
+      const art = self ? `<circle cx="${a}" cy="${y - 2}" r="6" fill="currentColor"/>`
+        : `<path d="M${a} ${y}H${b - dir * 7}" stroke="currentColor" stroke-width="2" ${s.k === 'skip' ? 'stroke-dasharray="5 4"' : ''}/><path d="M${b} ${y}l${-dir * 9} -5v10z" fill="currentColor"/>`;
+      return `<g class="step ${s.k || ''}" data-i="${i + 1}">${art}<text data-x="${(a + b) / 2}" x="${(a + b) / 2}" y="${y - 12}" text-anchor="middle">${esc(s.m)}</text></g>`;
+    }).join('');
+  $('svg').querySelectorAll('text').forEach(t => { // keep labels inside the frame
+    const half = t.getComputedTextLength() / 2 + 6;
+    t.setAttribute('x', Math.max(half, Math.min(W - half, +t.dataset.x)));
+  });
+  $('heads').style.gridTemplateColumns = `repeat(${lanes.length},minmax(0,1fr))`;
+  $('heads').innerHTML = lanes.map(l => `<div>${l[1]}</div>`).join('');
+  show();
+}
+function show() {
+  const s = steps[at - 1], now = stateAt(steps, at), end = at === steps.length;
+  $('svg').querySelectorAll('.step').forEach(g => { const i = +g.dataset.i; g.classList.toggle('later', i > at); g.classList.toggle('now', i === at); });
+  $('view').scrollTop = at * ROW - $('view').clientHeight * .6;
+  $('st').textContent = now.st; $('bal').textContent = now.bal; $('told').textContent = now.told.join(', then ') || 'Nothing yet';
+  const bad = end ? broken(scene, now) : [];
+  $('bal').className = end && /balance/.test(bad.join()) ? 'off' : '';
+  $('note').innerHTML = `<b>${esc(s.m[0].toUpperCase() + s.m.slice(1))}</b>${esc(s.n)}` + (end ? (bad.length ? `<b style="color:var(--hot);margin-top:8px">Broken: ${esc(bad.join(' '))}</b>` : '<b style="margin-top:8px">Correct: status, money and messages agree.</b>') : '');
+  $('code').querySelectorAll('div').forEach(d => d.classList.toggle('on', +d.dataset.l === s.l));
+  const on = $('code').querySelector('.on'); if (on) $('code').scrollTop = on.offsetTop - 80;
+  $('seek').max = steps.length; $('seek').value = at; $('count').textContent = `${at} of ${steps.length}`;
+  $('prev').disabled = at === 1; $('next').disabled = end;
+  $('play').textContent = timer ? 'Pause' : end ? 'Replay' : 'Play';
+}
+function stop() { clearInterval(timer); timer = null; }
+function go(n) { at = Math.max(1, Math.min(steps.length, n)); if (at === steps.length) stop(); show(); }
+function load(start = 1) {
+  stop(); steps = TRACES[scene][demo](); at = Math.min(start, steps.length);
+  $('demos').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === demo));
+  $('scenes').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === scene));
+  $('file').textContent = CODE[demo].file;
+  $('code').innerHTML = CODE[demo].lines.map(([n, t]) => `<div data-l="${n}"><i>${n}</i>${esc(t) || ' '}</div>`).join('');
+  draw();
+}
+$('demos').insertAdjacentHTML('beforeend', Object.entries(DEMOS).map(([v, t]) => `<button id="demo-${v}" data-v="${v}">${t}</button>`).join(''));
+$('scenes').insertAdjacentHTML('beforeend', SCENES.map(([v, t]) => `<button id="scene-${v}" data-v="${v}">${t}</button>`).join(''));
+$('demos').onclick = e => { if (e.target.dataset.v) { demo = e.target.dataset.v; load(); } };
+$('scenes').onclick = e => { if (e.target.dataset.v) { scene = e.target.dataset.v; load(); } };
+$('prev').onclick = () => { stop(); go(at - 1); };
+$('next').onclick = () => { stop(); go(at + 1); };
+$('seek').oninput = e => { stop(); go(+e.target.value); };
+$('play').onclick = () => { if (timer) { stop(); return show(); } if (at === steps.length) at = 0; timer = setInterval(() => go(at + 1), 1600); go(at + 1); };
+$('svg').onclick = e => { const g = e.target.closest('.step'); if (g) { stop(); go(+g.dataset.i); } };
+$('view').onkeydown = e => { const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); stop(); go(at + d); } };
+const short = { crash: 'Charged twice', outage: 'Customer never told', flip: 'Blocked, but charged', cancel: 'Cancelled, then charged', freeze: 'Charged and told twice' };
+$('sum').tBodies[0].innerHTML = SCENES.map(([v, t]) => `<tr><td>${t}</td>` + Object.keys(DEMOS).map(d => { const st = TRACES[v][d](), bad = broken(v, stateAt(st, st.length)); return `<td class="${bad.length ? 'no' : ''}">${bad.length ? short[v] : 'Correct'}</td>`; }).join('') + '</tr>').join('');
+const ro = new ResizeObserver(() => { if ($('view').clientWidth !== +$('svg').dataset.w) { $('svg').dataset.w = $('view').clientWidth; draw(); } });
+load(5); ro.observe($('view'));
+}
+</script></body></html>
