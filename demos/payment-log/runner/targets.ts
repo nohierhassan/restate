@@ -18,7 +18,8 @@ async function eventually<T>(what: string, action: () => Promise<T>): Promise<T>
     try {
       return await action();
     } catch (e) {
-      if (attempt === 60) throw new Error(`gave up waiting for ${what}`, { cause: e });
+      if (attempt === 300) throw new Error(`gave up waiting for ${what}`, { cause: e });
+      if (attempt % 10 === 0) console.log(`still waiting for ${what} (${attempt} s)`);
       await sleep(1000);
     }
   }
